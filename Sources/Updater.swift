@@ -13,7 +13,7 @@ final class Updater: ObservableObject {
     private var download: URL?
 
     func check(manual: Bool = false) async {
-        guard let url = URL(string: "https://api.github.com/repos/eslams7aaban/falak/releases/latest") else { return }
+        guard let url = URL(string: "https://api.github.com/repos/eslamSha3ban/falak/releases/latest") else { return }
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, _) = try? await URLSession.shared.data(for: request) else {

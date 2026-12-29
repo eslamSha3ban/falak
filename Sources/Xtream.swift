@@ -17,10 +17,10 @@ enum XtreamError: LocalizedError {
     case badURL, auth, server(Int), badData
     var errorDescription: String? {
         switch self {
-        case .badURL: return "رابط السيرفر غير صحيح"
-        case .auth: return "اسم المستخدم أو كلمة السر غلط، أو الاشتراك منتهي"
-        case .server(let code): return "السيرفر رد بخطأ (\(code))"
-        case .badData: return "السيرفر رجّع بيانات غير مفهومة"
+        case .badURL: return L("رابط السيرفر غير صحيح", "Invalid server URL")
+        case .auth: return L("اسم المستخدم أو كلمة السر غلط، أو الاشتراك منتهي", "Wrong username or password, or the subscription expired")
+        case .server(let code): return L("السيرفر رد بخطأ", "Server error") + " (\(code))"
+        case .badData: return L("السيرفر رجّع بيانات غير مفهومة", "The server returned unreadable data")
         }
     }
 }

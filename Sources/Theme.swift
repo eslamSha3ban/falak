@@ -6,22 +6,40 @@ enum Theme {
 
 struct Backdrop: View {
     var body: some View {
-        LinearGradient(colors: [Color(red: 0.07, green: 0.09, blue: 0.20),
-                                Color(red: 0.03, green: 0.03, blue: 0.07),
-                                Color(red: 0.10, green: 0.04, blue: 0.16)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-            .ignoresSafeArea()
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.07, green: 0.09, blue: 0.20),
+                                    Color(red: 0.03, green: 0.03, blue: 0.07),
+                                    Color(red: 0.10, green: 0.04, blue: 0.16)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            // Soft colour pools give the glass something to refract.
+            RadialGradient(colors: [Theme.accent.opacity(0.28), .clear], center: .topTrailing, startRadius: 0, endRadius: 520)
+            RadialGradient(colors: [Color.purple.opacity(0.25), .clear], center: .bottomLeading, startRadius: 0, endRadius: 560)
+        }
+        .ignoresSafeArea()
     }
 }
 
 extension View {
-    /// Liquid Glass on iOS/macOS 26, frosted material on older systems.
+    /// Liquid Glass on iOS/macOS 26; a frosted, lit-edge imitation on older systems.
     @ViewBuilder
     func glass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, macOS 26.0, *) {
             self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         } else {
-            self.background(.ultraThinMaterial, in: shape)
+            self
+                .background {
+                    shape.fill(.ultraThinMaterial)
+                        .shadow(color: .black.opacity(0.3), radius: 10, y: 5)
+                }
+                .overlay {
+                    shape.fill(LinearGradient(colors: [.white.opacity(0.14), .clear], startPoint: .top, endPoint: .center))
+                        .allowsHitTesting(false)
+                }
+                .overlay {
+                    shape.stroke(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08), .white.opacity(0.25)],
+                                                startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
         }
     }
     func card(_ radius: CGFloat = 18) -> some View {
@@ -83,7 +101,7 @@ struct FavoriteButton: View {
 
     var body: some View {
         Button { store.toggleFavorite(item) } label: {
-            Label(store.isFavorite(item) ? "شيل من المفضلة" : "ضيف للمفضلة",
+            Label(store.isFavorite(item) ? L("شيل من المفضلة", "Remove from favorites") : L("ضيف للمفضلة", "Add to favorites"),
                   systemImage: store.isFavorite(item) ? "heart.fill" : "heart")
         }
     }

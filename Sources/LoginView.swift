@@ -15,16 +15,16 @@ struct LoginView: View {
                 VStack(spacing: 16) {
                     Image(systemName: "play.tv.fill").font(.system(size: 60)).foregroundStyle(Theme.accent)
                     Text("Falak").font(.largeTitle.bold())
-                    Text("سجّل دخول بحساب Xtream").foregroundStyle(.secondary)
-                    field { TextField("رابط السيرفر (http://host:port)", text: $server) }
-                    field { TextField("اسم المستخدم", text: $username) }
-                    field { SecureField("كلمة السر", text: $password) }
+                    Text(L("سجّل دخول بحساب Xtream", "Sign in with your Xtream account")).foregroundStyle(.secondary)
+                    field { TextField(L("رابط السيرفر (http://host:port)", "Server URL (http://host:port)"), text: $server) }
+                    field { TextField(L("اسم المستخدم", "Username"), text: $username) }
+                    field { SecureField(L("كلمة السر", "Password"), text: $password) }
                     if !error.isEmpty {
                         Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
                     }
                     Button(action: submit) {
                         Group {
-                            if busy { ProgressView() } else { Text("دخول").bold() }
+                            if busy { ProgressView() } else { Text(L("دخول", "Sign in")).bold() }
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)

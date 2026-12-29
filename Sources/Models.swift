@@ -5,9 +5,9 @@ enum Kind: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .live: return "مباشر"
-        case .movie: return "أفلام"
-        case .series: return "مسلسلات"
+        case .live: return L("مباشر", "Live")
+        case .movie: return L("أفلام", "Movies")
+        case .series: return L("مسلسلات", "Series")
         }
     }
     var icon: String {
@@ -34,6 +34,10 @@ struct MediaItem: Identifiable, Hashable, Codable {
     let rating: String
     let added: Int
     var id: String { kind.rawValue + "-" + streamID }
+    var withoutImage: MediaItem {
+        MediaItem(kind: kind, streamID: streamID, name: name, image: "", categoryID: categoryID,
+                  ext: ext, rating: rating, added: added)
+    }
 }
 
 struct Episode: Identifiable, Hashable {
@@ -70,6 +74,8 @@ struct Playable: Identifiable, Hashable {
     let isLive: Bool
     let item: MediaItem
     let episodeID: String?
+    var season = 0
+    var number = 0
 }
 
 struct WatchProgress: Codable, Identifiable {

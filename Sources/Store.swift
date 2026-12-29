@@ -1,28 +1,4 @@
 import SwiftUI
-import Security
-
-enum Keychain {
-    private static let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "com.islam.tv",
-        kSecAttrAccount as String: "xtream"
-    ]
-    static func save(_ account: Account?) {
-        SecItemDelete(query as CFDictionary)
-        guard let account, let data = try? JSONEncoder().encode(account) else { return }
-        var add = query
-        add[kSecValueData as String] = data
-        SecItemAdd(add as CFDictionary, nil)
-    }
-    static func load() -> Account? {
-        var q = query
-        q[kSecReturnData as String] = true
-        var result: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(Account.self, from: data)
-    }
-}
 
 struct Library {
     var categories: [MediaCategory] = []
@@ -38,14 +14,23 @@ final class Store: ObservableObject {
     @Published var errors: [Kind: String] = [:]
     @Published var favorites: [MediaItem] = []
     @Published var progress: [String: WatchProgress] = [:]
+    @Published var home = HomeRows()
+    @Published var syncStatus = ""
     @Published var playing: Playable?
     /// Channels around the current one, for next / previous.
-    var queue: [Playable] = []
+    @Published var queue: [Playable] = []
 
     var api: Xtream? { account.map { Xtream(account: $0) } }
 
+    private var favoriteChanges: [String: FavoriteChange] = [:]
+    private var removed: [String: Date] = [:]
+    private var cleared = Date.distantPast
+    private var syncing = false
+    private var syncAgain = false
+    private var syncTask: Task<Void, Never>?
+
     init() {
-        account = Keychain.load()
+        account = Secrets.load("xtream").flatMap { try? JSONDecoder().decode(Account.self, from: $0) }
         loadUserData()
     }
 
@@ -54,7 +39,7 @@ final class Store: ObservableObject {
             throw XtreamError.badURL
         }
         info = try await Xtream(account: new).login()
-        Keychain.save(new)
+        Secrets.save(try? JSONEncoder().encode(new), for: "xtream")
         account = new
         loadUserData()
     }
@@ -64,8 +49,10 @@ final class Store: ObservableObject {
     }
 
     func logout() {
-        Keychain.save(nil)
+        Secrets.save(nil, for: "xtream")
+        syncTask?.cancel()
         account = nil
+        home = HomeRows()
         libraries = [:]
         errors = [:]
         favorites = []
@@ -76,6 +63,19 @@ final class Store: ObservableObject {
     // MARK: Catalog (cached on disk, refreshed from the server once per launch)
 
     private var fresh: Set<Kind> = []
+    /// Hours between automatic refreshes; 0 turns them off.
+    var refreshHours: Int { UserDefaults.standard.object(forKey: "refreshHours") as? Int ?? 6 }
+
+    private func refreshKey(_ kind: Kind) -> String { "refreshed-" + accountKey + kind.rawValue }
+    private func isStale(_ kind: Kind) -> Bool {
+        guard refreshHours > 0 else { return false }
+        let last = UserDefaults.standard.double(forKey: refreshKey(kind))
+        return Date().timeIntervalSince1970 - last > Double(refreshHours) * 3600
+    }
+    func refreshIfStale() async {
+        for kind in Array(libraries.keys) where isStale(kind) { await load(kind, force: true) }
+    }
+
     private var accountKey: String {
         let raw = (account?.server ?? "") + "|" + (account?.username ?? "")
         return Data(raw.utf8).base64EncodedString().replacingOccurrences(of: "/", with: "_")
@@ -86,7 +86,7 @@ final class Store: ObservableObject {
     }
 
     func load(_ kind: Kind, force: Bool = false) async {
-        guard let api, !loading.contains(kind), force || !fresh.contains(kind) else { return }
+        guard let api, !loading.contains(kind), force || !fresh.contains(kind) || isStale(kind) else { return }
         loading.insert(kind)
         errors[kind] = nil
         defer { loading.remove(kind) }
@@ -101,6 +101,10 @@ final class Store: ObservableObject {
            let c = try? Data(contentsOf: catFile), let i = try? Data(contentsOf: itemFile),
            let lib = try? await Self.parse(c, i, kind) {
             libraries[kind] = lib
+            if !force && !isStale(kind) {
+                fresh.insert(kind)
+                return
+            }
         }
         do {
             let c = try await api.fetch(actions.0)
@@ -111,6 +115,7 @@ final class Store: ObservableObject {
             fresh.insert(kind)
             try? c.write(to: catFile)
             try? i.write(to: itemFile)
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: refreshKey(kind))
         } catch {
             errors[kind] = error.localizedDescription
         }
@@ -120,25 +125,106 @@ final class Store: ObservableObject {
         Library(categories: try Xtream.categories(c), items: try Xtream.items(i, kind: kind))
     }
 
+    func buildHome() async {
+        let movies = libraries[.movie]?.items ?? [], series = libraries[.series]?.items ?? []
+        home = await TMDB.rows(movies: movies, series: series, key: Secrets.string("tmdb"))
+    }
+
     // MARK: Favorites and watch progress
+
+    private var userData: UserData {
+        UserData(progress: progress, favorites: favoriteChanges, removed: removed, cleared: cleared)
+    }
 
     private func loadUserData() {
         fresh = []
+        progress = [:]
+        favoriteChanges = [:]
+        removed = [:]
+        cleared = .distantPast
+        favorites = []
         let d = UserDefaults.standard
-        favorites = d.data(forKey: "fav-" + accountKey).flatMap { try? JSONDecoder().decode([MediaItem].self, from: $0) } ?? []
-        progress = d.data(forKey: "prog-" + accountKey).flatMap { try? JSONDecoder().decode([String: WatchProgress].self, from: $0) } ?? [:]
-    }
-    private func saveFavorites() {
-        UserDefaults.standard.set(try? JSONEncoder().encode(favorites), forKey: "fav-" + accountKey)
-    }
-    private func saveProgress() {
-        UserDefaults.standard.set(try? JSONEncoder().encode(progress), forKey: "prog-" + accountKey)
+        if let data = d.data(forKey: "data-" + accountKey), let saved = try? JSONDecoder().decode(UserData.self, from: data) {
+            apply(saved)
+        } else {
+            // Data saved by the first version.
+            let old = d.data(forKey: "fav-" + accountKey).flatMap { try? JSONDecoder().decode([MediaItem].self, from: $0) } ?? []
+            var data = UserData()
+            data.progress = d.data(forKey: "prog-" + accountKey).flatMap { try? JSONDecoder().decode([String: WatchProgress].self, from: $0) } ?? [:]
+            for (offset, item) in old.enumerated() {
+                data.favorites[item.id] = FavoriteChange(item: item, on: true, date: Date(timeIntervalSince1970: Double(old.count - offset)))
+            }
+            apply(data)
+        }
     }
 
-    func isFavorite(_ item: MediaItem) -> Bool { favorites.contains { $0.id == item.id } }
+    private func apply(_ data: UserData) {
+        progress = data.progress
+        favoriteChanges = data.favorites
+        removed = data.removed
+        cleared = data.cleared
+        favorites = data.favorites.values.filter { $0.on }.sorted { $0.date > $1.date }.map { $0.item }
+    }
+
+    private func saveLocal() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(userData), forKey: "data-" + accountKey)
+    }
+
+    func isFavorite(_ item: MediaItem) -> Bool { favoriteChanges[item.id]?.on == true }
     func toggleFavorite(_ item: MediaItem) {
-        if isFavorite(item) { favorites.removeAll { $0.id == item.id } } else { favorites.insert(item, at: 0) }
-        saveFavorites()
+        favoriteChanges[item.id] = FavoriteChange(item: item, on: !isFavorite(item), date: Date())
+        apply(userData)
+        saveLocal()
+        scheduleSync()
+    }
+
+    // MARK: Sync between devices
+
+    var syncConfigured: Bool { !Secrets.string("syncToken").isEmpty }
+
+    func scheduleSync(after seconds: Double = 3) {
+        guard syncConfigured else { return }
+        syncTask?.cancel()
+        syncTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if !Task.isCancelled { await syncNow() }
+        }
+    }
+
+    func syncNow() async {
+        let token = Secrets.string("syncToken")
+        guard account != nil, !token.isEmpty else { return }
+        if syncing {
+            syncAgain = true
+            return
+        }
+        syncing = true
+        defer { syncing = false }
+        let repo = UserDefaults.standard.string(forKey: "syncRepo") ?? "falak-sync"
+        let key = accountKey
+        repeat {
+            syncAgain = false
+            // Never upload a poster link that carries the IPTV password.
+            var outgoing = userData
+            let password = account?.password ?? ""
+            for (id, value) in outgoing.progress where !password.isEmpty && value.item.image.contains(password) {
+                outgoing.progress[id]?.item = value.item.withoutImage
+            }
+            for (id, value) in outgoing.favorites where !password.isEmpty && value.item.image.contains(password) {
+                outgoing.favorites[id]?.item = value.item.withoutImage
+            }
+            do {
+                let merged = try await GitHubSync(token: token, repo: repo).sync(outgoing, file: GitHubSync.fileName(for: key))
+                guard key == accountKey else { return }
+                // Merge again: something may have changed while the request was running.
+                apply(userData.merged(with: merged))
+                saveLocal()
+                syncStatus = L("آخر مزامنة ", "Last sync ") + Date().formatted(date: .omitted, time: .shortened)
+            } catch {
+                syncStatus = error.localizedDescription
+                return
+            }
+        } while syncAgain
     }
 
     var continueWatching: [WatchProgress] {
@@ -154,15 +240,19 @@ final class Store: ObservableObject {
         progress[video.id] = WatchProgress(id: video.id, item: video.item, episodeID: video.episodeID,
                                       episodeExt: video.urls.first?.pathExtension, title: video.title,
                                       position: position, duration: duration, date: Date())
-        saveProgress()
+        saveLocal()
     }
     func removeProgress(itemID: String) {
+        removed[itemID] = Date()
         progress = progress.filter { $0.value.item.id != itemID }
-        saveProgress()
+        saveLocal()
+        scheduleSync()
     }
     func clearHistory() {
+        cleared = Date()
         progress = [:]
-        saveProgress()
+        saveLocal()
+        scheduleSync()
     }
 
     // MARK: Playback
@@ -180,8 +270,9 @@ final class Store: ObservableObject {
 
     func playable(_ episode: Episode, of series: MediaItem) -> Playable? {
         guard let url = api?.episodeURL(episode.id, ext: episode.ext) else { return nil }
-        let title = "\(series.name) • م\(episode.season) ح\(episode.number)"
-        return Playable(id: "ep-" + episode.id, title: title, urls: [url], isLive: false, item: series, episodeID: episode.id)
+        let title = "\(series.name) • " + L("م", "S") + "\(episode.season) " + L("ح", "E") + "\(episode.number)"
+        return Playable(id: "ep-" + episode.id, title: title, urls: [url], isLive: false, item: series,
+                        episodeID: episode.id, season: episode.season, number: episode.number)
     }
 
     func resume(_ saved: WatchProgress) {
@@ -197,6 +288,13 @@ final class Store: ObservableObject {
     func play(_ video: Playable, queue: [Playable] = []) {
         self.queue = queue
         playing = video
+    }
+
+    /// An episode resumed from the home screen has no list yet; fetch it.
+    func fillQueue(for video: Playable) async {
+        guard video.episodeID != nil, !queue.contains(where: { $0.id == video.id }), let api else { return }
+        guard let result = try? await api.series(video.item.streamID), playing?.id == video.id else { return }
+        queue = result.1.compactMap { playable($0, of: video.item) }
     }
 
     func step(_ delta: Int) {

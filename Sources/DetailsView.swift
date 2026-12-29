@@ -22,7 +22,7 @@ struct DetailsView: View {
                     if item.kind == .movie { movieButtons }
                     FavoriteButton(item: item).buttonStyle(.bordered)
                     if !details.plot.isEmpty { Text(details.plot).foregroundStyle(.secondary) }
-                    if !details.cast.isEmpty { Text("بطولة: " + details.cast).font(.footnote).foregroundStyle(.secondary) }
+                    if !details.cast.isEmpty { Text(L("بطولة: ", "Cast: ") + details.cast).font(.footnote).foregroundStyle(.secondary) }
                     if loading { ProgressView().frame(maxWidth: .infinity) }
                     if !error.isEmpty { Text(error).foregroundStyle(.red) }
                     if item.kind == .series { episodeList }
@@ -57,12 +57,12 @@ struct DetailsView: View {
     private var movieButtons: some View {
         let saved = store.progress[item.id]
         let resumable = saved != nil && !(saved?.finished ?? true)
-        bigButton(resumable ? "كمّل المشاهدة" : "شغّل") {
+        bigButton(resumable ? L("كمّل المشاهدة", "Resume") : L("شغّل", "Play")) {
             if let video = store.playable(item) { store.play(video) }
         }
         if resumable, let saved {
             ProgressView(value: saved.fraction)
-            Button("ابدأ من الأول") {
+            Button(L("ابدأ من الأول", "Start over")) {
                 store.removeProgress(itemID: item.id)
                 if let video = store.playable(item) { store.play(video) }
             }
@@ -84,7 +84,7 @@ struct DetailsView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
                     ForEach(seasons, id: \.self) { number in
-                        Button("الموسم \(number)") { season = number }
+                        Button(L("الموسم", "Season") + " \(number)") { season = number }
                             .buttonStyle(.bordered)
                             .tint(number == season ? Theme.accent : .gray)
                     }
@@ -107,7 +107,7 @@ struct DetailsView: View {
                 .overlay { RemoteImage(url: episode.image, placeholder: "play.fill") }
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 5) {
-                Text("الحلقة \(episode.number)").bold()
+                Text(L("الحلقة", "Episode") + " \(episode.number)").bold()
                 Text(episode.title).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 if let saved { ProgressView(value: saved.fraction) }
             }

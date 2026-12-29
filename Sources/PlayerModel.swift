@@ -37,6 +37,7 @@ final class PlayerModel: ObservableObject {
     private var stalledTicks = 0
     private var lastTime = -1
     private var userPaused = false
+    private var earlyEnds = 0
 
     func start(urls: [URL], isLive: Bool, resumeAt: Int) {
         self.urls = urls
@@ -89,7 +90,24 @@ final class PlayerModel: ObservableObject {
         if audioTracks.isEmpty && moving { loadTracks() }
 
         let state = player.state
-        if !isLive && state == .ended { ended = true; buffering = false }
+        // A failed seek also reports "ended". Only the real end of the file counts.
+        if !isLive && state == .ended && !ended && !failed && resumeAt == 0 {
+            if duration > 0 ? position >= duration - 15_000 : position > 0 && earlyEnds > 2 {
+                ended = true
+                buffering = false
+            } else if position > 0 {
+                earlyEnds += 1
+                if earlyEnds > 3 {
+                    failed = true
+                    buffering = false
+                } else {
+                    resumeAt = position
+                    player.stop()
+                    open()
+                }
+                return
+            }
+        }
         // Errors, a live stream that stopped, or 20 seconds with no picture.
         if !failed && !ended && !userPaused && (state == .error || (isLive && state == .ended) || stalledTicks > 40) {
             recover()
@@ -111,6 +129,7 @@ final class PlayerModel: ObservableObject {
 
     func retry() {
         retries = 0
+        earlyEnds = 0
         urlIndex = 0
         if !isLive && position > 0 { resumeAt = position }
         player.stop()
@@ -141,7 +160,8 @@ final class PlayerModel: ObservableObject {
     }
     func seek(to ms: Int) {
         guard duration > 0 else { return }
-        let target = max(0, min(ms, duration - 1000))
+        // Stop short of the very end so scrubbing never jumps to the next episode.
+        let target = max(0, min(ms, duration - 10_000))
         player.time = VLCTime(int: Int32(target))
         position = target
     }

@@ -5,9 +5,9 @@ enum Filter: Hashable {
     case category(MediaCategory)
     var title: String {
         switch self {
-        case .all: return "الكل"
-        case .favorites: return "المفضلة"
-        case .recent: return "أُضيف حديثاً"
+        case .all: return L("الكل", "All")
+        case .favorites: return L("المفضلة", "Favorites")
+        case .recent: return L("أُضيف حديثاً", "Recently added")
         case .category(let c): return c.name
         }
     }
@@ -27,7 +27,7 @@ struct SectionView: View {
                 content
             }
             .navigationTitle(kind.title)
-            .searchable(text: $search, prompt: "دوّر في \(kind.title)")
+            .searchable(text: $search, prompt: Text(L("دوّر في ", "Search ") + kind.title))
             .navigationDestination(for: MediaItem.self) { DetailsView(item: $0) }
             .navigationDestination(for: Filter.self) { ItemGrid(kind: kind, filter: $0) }
             .toolbar {
@@ -43,14 +43,14 @@ struct SectionView: View {
             Grid2(items: library.items.filter { $0.name.localizedCaseInsensitiveContains(search) })
         } else if library.items.isEmpty {
             if store.loading.contains(kind) {
-                ProgressView("بيحمّل…")
+                ProgressView(L("بيحمّل…", "Loading…"))
             } else {
                 ContentUnavailableView {
-                    Label("مفيش محتوى", systemImage: kind.icon)
+                    Label(L("مفيش محتوى", "Nothing here"), systemImage: kind.icon)
                 } description: {
                     Text(store.errors[kind] ?? "")
                 } actions: {
-                    Button("حاول تاني") { Task { await store.load(kind, force: true) } }
+                    Button(L("حاول تاني", "Try again")) { Task { await store.load(kind, force: true) } }
                 }
             }
         } else {
@@ -116,7 +116,7 @@ struct ItemGrid: View {
         }
         .navigationTitle(filter.title)
         .inlineTitle()
-        .searchable(text: $search, prompt: "دوّر هنا")
+        .searchable(text: $search, prompt: Text(L("دوّر هنا", "Search here")))
     }
 }
 
@@ -125,7 +125,7 @@ struct Grid2: View {
 
     var body: some View {
         if items.isEmpty {
-            ContentUnavailableView("مفيش نتايج", systemImage: "magnifyingglass")
+            ContentUnavailableView(L("مفيش نتايج", "No results"), systemImage: "magnifyingglass")
         } else {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 105, maximum: 170), spacing: 12)], spacing: 16) {

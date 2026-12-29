@@ -38,8 +38,6 @@ struct FalakApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .environment(\.layoutDirection, .rightToLeft)
-                .environment(\.locale, Locale(identifier: "ar"))
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 #if os(macOS)
@@ -51,13 +49,53 @@ struct FalakApp: App {
 
 struct RootView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("lang") private var language = "ar"
+    #if os(macOS)
+    @StateObject private var updater = Updater()
+    #endif
+    private let minute = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
+        content
+            // Rebuild every screen when the language changes.
+            .id(language)
+            .environment(\.layoutDirection, language == "en" ? .leftToRight : .rightToLeft)
+            .environment(\.locale, Locale(identifier: language))
+            .task { await store.syncNow() }
+            .onChange(of: phase) { _, value in
+                if value == .active {
+                    Task {
+                        await store.syncNow()
+                        await store.refreshIfStale()
+                    }
+                }
+            }
+            .onReceive(minute) { _ in
+                if store.playing == nil { Task { await store.refreshIfStale() } }
+            }
+            #if os(macOS)
+            .environmentObject(updater)
+            .background(WindowChrome(hidden: store.playing != nil))
+            .task { await updater.check() }
+            .alert(L("فيه تحديث جديد", "Update available"),
+                   isPresented: Binding(get: { updater.available != nil && store.playing == nil && !updater.busy },
+                                        set: { if !$0 { updater.available = nil } })) {
+                Button(L("حدّث دلوقتي", "Update now")) { Task { await updater.install() } }
+                Button(L("بعدين", "Later"), role: .cancel) {}
+            }
+            #endif
+    }
+
+    private var content: some View {
         ZStack {
             if store.account == nil {
                 LoginView()
             } else {
                 MainView()
+                    #if os(macOS)
+                    .toolbar(store.playing == nil ? .automatic : .hidden, for: .windowToolbar)
+                    #endif
             }
             if let video = store.playing {
                 PlayerScreen(video: video)
@@ -75,3 +113,40 @@ struct RootView: View {
         #endif
     }
 }
+
+#if os(macOS)
+/// Removes the title bar and toolbar while a video plays, so full screen is only video.
+struct WindowChrome: NSViewRepresentable {
+    let hidden: Bool
+
+    final class Coordinator {
+        var applied = false
+        var hadFullSize = false
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let state = context.coordinator
+        DispatchQueue.main.async {
+            guard let window = view.window else { return }
+            if hidden {
+                if !state.applied {
+                    state.hadFullSize = window.styleMask.contains(.fullSizeContentView)
+                    state.applied = true
+                }
+                window.styleMask.insert(.fullSizeContentView)
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
+                window.toolbar?.isVisible = false
+            } else if state.applied {
+                state.applied = false
+                if !state.hadFullSize { window.styleMask.remove(.fullSizeContentView) }
+                window.titleVisibility = .visible
+                window.titlebarAppearsTransparent = false
+                window.toolbar?.isVisible = true
+            }
+        }
+    }
+}
+#endif

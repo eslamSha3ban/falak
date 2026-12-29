@@ -54,7 +54,7 @@ struct RootView: View {
     #if os(macOS)
     @StateObject private var updater = Updater()
     #endif
-    private let minute = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+    private let ticker = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
 
     var body: some View {
         content
@@ -71,8 +71,14 @@ struct RootView: View {
                     }
                 }
             }
-            .onReceive(minute) { _ in
-                if store.playing == nil { Task { await store.refreshIfStale() } }
+            // Pick up what the other device watched without pressing anything.
+            .onReceive(ticker) { _ in
+                if store.playing == nil {
+                    Task {
+                        await store.syncNow()
+                        await store.refreshIfStale()
+                    }
+                }
             }
             #if os(macOS)
             .environmentObject(updater)

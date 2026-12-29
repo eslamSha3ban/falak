@@ -29,8 +29,15 @@ struct HomeView: View {
                     .padding(.bottom, 30)
                 }
                 .ignoresSafeArea(edges: .top)
+                .refreshable {
+                    await store.syncNow()
+                    await store.load(.movie, force: true)
+                    await store.load(.series, force: true)
+                    await store.buildHome()
+                }
             }
             .navigationDestination(for: MediaItem.self) { DetailsView(item: $0) }
+            .onAppear { Task { await store.syncNow() } }
         }
         .task(id: store.account?.username) {
             await store.load(.movie)

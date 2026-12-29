@@ -72,11 +72,17 @@ struct Xtream {
     func fetch(_ action: String?, _ extra: [String: String] = [:]) async throws -> Data {
         var request = URLRequest(url: try apiURL(action, extra))
         request.timeoutInterval = 60
-        let (data, response) = try await URLSession.shared.data(for: request)
-        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-            throw http.statusCode == 401 || http.statusCode == 403 ? XtreamError.auth : XtreamError.server(http.statusCode)
+        // Some panels refuse unknown clients; identify as the player library the app uses.
+        request.setValue("VLC/3.0.20 LibVLC/3.0.20", forHTTPHeaderField: "User-Agent")
+        // Panels often refuse bursts of requests for a moment, so try again before giving up.
+        var code = 0
+        for attempt in 0..<3 {
+            if attempt > 0 { try await Task.sleep(nanoseconds: UInt64(attempt) * 2_000_000_000) }
+            let (data, response) = try await URLSession.shared.data(for: request)
+            code = (response as? HTTPURLResponse)?.statusCode ?? 200
+            if code < 400 { return data }
         }
-        return data
+        throw XtreamError.server(code)
     }
 
     static func object(_ data: Data) -> [String: Any] {

@@ -63,6 +63,7 @@ final class Store: ObservableObject {
     // MARK: Catalog (cached on disk, refreshed from the server once per launch)
 
     private var fresh: Set<Kind> = []
+    private var loadQueue: Task<Void, Never>?
     /// Hours between automatic refreshes; 0 turns them off.
     var refreshHours: Int { UserDefaults.standard.object(forKey: "refreshHours") as? Int ?? 6 }
 
@@ -89,7 +90,19 @@ final class Store: ObservableObject {
         guard let api, !loading.contains(kind), force || !fresh.contains(kind) || isStale(kind) else { return }
         loading.insert(kind)
         errors[kind] = nil
-        defer { loading.remove(kind) }
+        // One catalog at a time: many panels reject parallel requests.
+        let previous = loadQueue
+        let task = Task {
+            await previous?.value
+            await fetchCatalog(kind, api: api, force: force)
+            loading.remove(kind)
+        }
+        loadQueue = task
+        await task.value
+    }
+
+    private func fetchCatalog(_ kind: Kind, api: Xtream, force: Bool) async {
+        guard account == api.account else { return }
         let actions: (String, String)
         switch kind {
         case .live: actions = ("get_live_categories", "get_live_streams")
@@ -217,8 +230,14 @@ final class Store: ObservableObject {
                 let merged = try await GitHubSync(token: token, repo: repo).sync(outgoing, file: GitHubSync.fileName(for: key))
                 guard key == accountKey else { return }
                 // Merge again: something may have changed while the request was running.
-                apply(userData.merged(with: merged))
-                saveLocal()
+                let result = userData.merged(with: merged)
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = .sortedKeys
+                // Only redraw the screens when the other device actually changed something.
+                if (try? encoder.encode(result)) != (try? encoder.encode(userData)) {
+                    apply(result)
+                    saveLocal()
+                }
                 syncStatus = L("آخر مزامنة ", "Last sync ") + Date().formatted(date: .omitted, time: .shortened)
             } catch {
                 syncStatus = error.localizedDescription

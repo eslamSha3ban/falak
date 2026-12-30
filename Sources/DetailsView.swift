@@ -39,7 +39,7 @@ struct DetailsView: View {
             .frame(height: 230)
             .overlay {
                 RemoteImage(url: details.backdrop.isEmpty ? item.image : details.backdrop,
-                            fill: !details.backdrop.isEmpty, placeholder: item.kind.icon)
+                            fill: !details.backdrop.isEmpty, placeholder: item.kind.icon, size: 1400)
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }

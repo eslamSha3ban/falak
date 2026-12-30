@@ -43,10 +43,8 @@ struct HoverLift: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(over ? 1.05 : 1)
-            .shadow(color: .black.opacity(over ? 0.45 : 0), radius: 14, y: 8)
-            .zIndex(over ? 1 : 0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: over)
+            .scaleEffect(over ? 1.03 : 1)
+            .animation(.easeOut(duration: 0.12), value: over)
             .onHover { over = $0 }
     }
 }
@@ -60,20 +58,15 @@ extension View {
         if #available(iOS 26.0, macOS 26.0, *) {
             self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         } else {
+            #if os(macOS)
             self
-                .background {
-                    shape.fill(.ultraThinMaterial)
-                        .shadow(color: .black.opacity(0.3), radius: 10, y: 5)
-                }
-                .overlay {
-                    shape.fill(LinearGradient(colors: [.white.opacity(0.14), .clear], startPoint: .top, endPoint: .center))
-                        .allowsHitTesting(false)
-                }
-                .overlay {
-                    shape.stroke(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08), .white.opacity(0.25)],
-                                                startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
+                .background { shape.fill(Color(red: 0.17, green: 0.14, blue: 0.27).opacity(0.92)) }
+                .overlay { shape.stroke(.white.opacity(0.18), lineWidth: 1).allowsHitTesting(false) }
+            #else
+            self
+                .background { shape.fill(.ultraThinMaterial) }
+                .overlay { shape.stroke(.white.opacity(0.18), lineWidth: 1).allowsHitTesting(false) }
+            #endif
         }
     }
     func card(_ radius: CGFloat = 18) -> some View {
@@ -85,14 +78,20 @@ struct RemoteImage: View {
     let url: String
     var fill = true
     var placeholder = "photo"
+    /// Longest side in pixels that the picture is decoded at.
+    var size = 420
+    @State private var loaded: (url: String, image: CGImage)?
 
     var body: some View {
-        AsyncImage(url: URL(string: url)) { phase in
-            if let image = phase.image {
-                image.resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+        Group {
+            if let image = ImageCache.cached(url, size) ?? (loaded?.url == url ? loaded?.image : nil) {
+                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
             } else {
                 Image(systemName: placeholder).font(.title).foregroundStyle(.secondary)
             }
+        }
+        .task(id: url) {
+            if let image = await ImageCache.load(url, size) { loaded = (url, image) }
         }
     }
 }

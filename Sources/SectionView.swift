@@ -86,7 +86,6 @@ struct SectionView: View {
             .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
                         in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.28)))
-            .shadow(color: colors[0].opacity(0.35), radius: 10, y: 5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

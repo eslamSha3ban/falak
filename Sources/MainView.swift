@@ -6,41 +6,61 @@ struct MainView: View {
     @Namespace private var pill
 
     var body: some View {
-        ZStack {
-            Backdrop(colors: nav.route.colors)
-                .animation(.easeInOut(duration: 0.6), value: nav.tab)
-            pages
-                .safeAreaInset(edge: .top, spacing: 0) { topBar }
-                #if os(iOS)
-                .safeAreaInset(edge: .bottom, spacing: 0) { tabBar.padding(.horizontal, 8) }
-                #endif
-        }
-        .overlay(alignment: .bottom) {
-            if !nav.toast.isEmpty {
-                Text(nav.toast).font(.callout.bold())
-                    .padding(.horizontal, 18).padding(.vertical, 10)
-                    .glass(Capsule())
-                    .padding(.bottom, 90)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+        root
+            .overlay(alignment: .bottom) {
+                if !nav.toast.isEmpty {
+                    Text(nav.toast).font(.callout.bold())
+                        .padding(.horizontal, 18).padding(.vertical, 10)
+                        .glass(Capsule())
+                        .padding(.bottom, 90)
+                        .transition(.opacity)
+                }
             }
-        }
-        .animation(Nav.motion, value: nav.toast)
-        .environmentObject(nav)
+            .animation(Nav.motion, value: nav.toast)
+            .environmentObject(nav)
     }
 
-    private var pages: some View {
+    #if os(macOS)
+    private var root: some View {
         ZStack {
-            ForEach(nav.alive) { page in
+            Backdrop(colors: nav.route.colors)
+            pages(nav.alive, current: { $0.position == 0 })
+                .safeAreaInset(edge: .top, spacing: 0) { topBar }
+        }
+    }
+    #else
+    /// The system tab bar, which carries the real Liquid Glass.
+    private var root: some View {
+        TabView(selection: Binding(get: { nav.tab }, set: { nav.go($0) })) {
+            ForEach(Route.tabs, id: \.self) { tab in
+                let own = nav.alive.filter { $0.tab == tab }
+                // A tab in the background keeps showing its last page.
+                let shown = own.first { $0.position == 0 }?.id ?? own.min { abs($0.position) < abs($1.position) }?.id
+                ZStack {
+                    Backdrop(colors: tab == nav.tab ? nav.route.colors : tab.colors)
+                    pages(own, current: { $0.id == shown })
+                        .safeAreaInset(edge: .top, spacing: 0) { topBar }
+                }
+                .tabItem { Label(tab.title, systemImage: tab.icon) }
+                .tag(tab)
+            }
+        }
+        .tint(nav.tab.colors[0])
+    }
+    #endif
+
+    private func pages(_ list: [Nav.Page], current: @escaping (Nav.Page) -> Bool) -> some View {
+        ZStack {
+            ForEach(list) { page in
+                let shown = current(page)
                 content(page.route)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .scaleEffect(page.position < 0 ? 0.94 : 1)
-                    .offset(x: page.position == 0 ? 0 : page.position < 0 ? -60 : 90)
-                    .blur(radius: page.position == 0 ? 0 : 6)
-                    .opacity(page.position == 0 ? 1 : 0)
-                    .allowsHitTesting(page.position == 0)
-                    .accessibilityHidden(page.position != 0)
-                    .zIndex(page.position == 0 ? 1 : 0)
-                    .transition(.asymmetric(insertion: .offset(x: 90).combined(with: .opacity), removal: .opacity))
+                    .offset(x: shown ? 0 : page.position < 0 ? -24 : 32)
+                    .opacity(shown ? 1 : 0)
+                    .allowsHitTesting(shown)
+                    .accessibilityHidden(!shown)
+                    .zIndex(shown ? 1 : 0)
+                    .transition(.offset(x: 32).combined(with: .opacity))
             }
         }
     }
@@ -73,7 +93,7 @@ struct MainView: View {
             #else
             Text(nav.route.title).font(.headline).lineLimit(1)
             Spacer(minLength: 4)
-            Color.clear.frame(width: 0, height: 1)
+            barButton("magnifyingglass", L("بحث", "Search"), true) { nav.go(.search) }
             #endif
             refreshButton
                 .keyboardShortcut("r", modifiers: .command)
@@ -111,6 +131,7 @@ struct MainView: View {
         .help(L("هات الجديد", "Check for new content"))
     }
 
+    #if os(macOS)
     private var tabBar: some View {
         HStack(spacing: 2) {
             ForEach(Route.tabs, id: \.self) { tab in tabButton(tab) }
@@ -122,30 +143,18 @@ struct MainView: View {
     private func tabButton(_ tab: Route) -> some View {
         let selected = nav.tab == tab
         return Button { nav.go(tab) } label: {
-            Group {
-                #if os(macOS)
-                HStack(spacing: 6) {
-                    Image(systemName: tab.icon)
-                    Text(tab.title)
-                }
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 13)
-                .padding(.vertical, 8)
-                #else
-                VStack(spacing: 3) {
-                    Image(systemName: tab.icon).font(.system(size: 17, weight: .semibold)).frame(height: 20)
-                    Text(tab.title).font(.system(size: 9.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
-                #endif
+            HStack(spacing: 6) {
+                Image(systemName: tab.icon)
+                Text(tab.title)
             }
+            .font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
             .foregroundStyle(selected ? Color.white : Color.white.opacity(0.65))
             .background {
                 if selected {
                     Capsule()
                         .fill(LinearGradient(colors: tab.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .shadow(color: tab.colors[0].opacity(0.55), radius: 8, y: 3)
                         .matchedGeometryEffect(id: "pill", in: pill)
                 }
             }
@@ -153,6 +162,7 @@ struct MainView: View {
         }
         .buttonStyle(.plain)
     }
+    #endif
 }
 
 /// Destination for any item: series and movies get a details page.

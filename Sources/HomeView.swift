@@ -52,7 +52,7 @@ struct HomeView: View {
             Color.black.opacity(0.3)
                 .frame(height: 440)
                 .overlay {
-                    RemoteImage(url: backdrop.isEmpty ? item.image : backdrop, placeholder: item.kind.icon)
+                    RemoteImage(url: backdrop.isEmpty ? item.image : backdrop, placeholder: item.kind.icon, size: 1400)
                         .id(item.id)
                         .transition(.opacity)
                 }
@@ -67,7 +67,7 @@ struct HomeView: View {
                 .task(id: picks.count) {
                     while !Task.isCancelled {
                         try? await Task.sleep(nanoseconds: 8_000_000_000)
-                        if !Task.isCancelled && store.playing == nil {
+                        if !Task.isCancelled && store.playing == nil && nav.route == .home {
                             withAnimation(.easeInOut(duration: 0.8)) { heroIndex += 1 }
                         }
                     }

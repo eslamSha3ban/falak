@@ -45,24 +45,38 @@ enum Route: Hashable {
         }
     }
 
+    /// Pages reached from the tab bar. On the iPhone search sits in the top bar instead.
+    #if os(macOS)
     static let tabs: [Route] = [.home, .section(.live), .section(.movie), .section(.series), .search, .settings]
+    #else
+    static let tabs: [Route] = [.home, .section(.live), .section(.movie), .section(.series), .settings]
+    #endif
 }
 
 /// Browser-like history: every page visited can be reached again with back and forward.
 @MainActor
 final class Nav: ObservableObject {
-    struct Entry: Identifiable {
-        let id = UUID()
+    struct Entry {
         let route: Route
+        /// The tab this page was opened from.
+        let tab: Route
+        /// Tab pages keep one identity, so switching tabs keeps their scroll position.
+        let key: AnyHashable
     }
 
     struct Page: Identifiable {
-        let id: UUID
+        let id: AnyHashable
         let route: Route
+        let tab: Route
         let position: Int
     }
 
-    @Published private(set) var entries = [Entry(route: .home)]
+    private static func entry(_ route: Route, from tab: Route) -> Entry {
+        if Route.tabs.contains(route) { return Entry(route: route, tab: route, key: AnyHashable(route)) }
+        return Entry(route: route, tab: tab, key: AnyHashable(UUID()))
+    }
+
+    @Published private(set) var entries = [Nav.entry(.home, from: .home)]
     @Published private(set) var index = 0
     /// Bumped by the refresh button so an open series reloads its episodes.
     @Published private(set) var tick = 0
@@ -70,24 +84,31 @@ final class Nav: ObservableObject {
     @Published var toast = ""
 
     var route: Route { entries[index].route }
-    var tab: Route { entries[0...index].last { $0.route.isTab }?.route ?? .home }
+    var tab: Route { entries[index].tab }
     var canGoBack: Bool { index > 0 }
     var canGoForward: Bool { index < entries.count - 1 }
 
-    static let motion = Animation.spring(response: 0.45, dampingFraction: 0.84)
+    static let motion = Animation.easeOut(duration: 0.22)
 
-    /// Pages near the current one stay alive, so they keep their scroll position.
+    /// Tab pages stay alive; other pages only while they are one or two steps away.
     var alive: [Page] {
-        entries.enumerated().compactMap { offset, entry in
-            abs(offset - index) <= 5 ? Page(id: entry.id, route: entry.route, position: offset - index) : nil
+        var pages: [AnyHashable: Page] = [:]
+        var order: [AnyHashable] = []
+        for (offset, entry) in entries.enumerated() {
+            let position = offset - index
+            guard abs(position) <= 2 || Route.tabs.contains(entry.route) else { continue }
+            if let known = pages[entry.key], abs(known.position) <= abs(position) { continue }
+            if pages[entry.key] == nil { order.append(entry.key) }
+            pages[entry.key] = Page(id: entry.key, route: entry.route, tab: entry.tab, position: position)
         }
+        return order.compactMap { pages[$0] }
     }
 
     func go(_ route: Route) {
         guard route != self.route else { return }
         withAnimation(Self.motion) {
             entries.removeSubrange((index + 1)...)
-            entries.append(Entry(route: route))
+            entries.append(Self.entry(route, from: tab))
             if entries.count > 40 { entries.removeFirst() }
             index = entries.count - 1
         }

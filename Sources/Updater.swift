@@ -29,7 +29,8 @@ final class Updater: ObservableObject {
             available = build
             message = ""
         } else if manual {
-            message = L("انت على آخر نسخة", "You have the latest version")
+            message = build > 0 ? L("انت على آخر نسخة", "You have the latest version") + " (\(build))"
+                : L("سيرفر التحديثات مردش، جرب بعد شوية", "The update server did not answer, try later")
         }
     }
 
@@ -86,6 +87,9 @@ final class Updater: ObservableObject {
         } catch {
             message = L("التحديث فشل: ", "Update failed: ") + error.localizedDescription
             busy = false
+            let alert = NSAlert()
+            alert.messageText = message
+            alert.runModal()
         }
     }
 }

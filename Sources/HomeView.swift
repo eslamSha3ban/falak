@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var nav: Nav
     @State private var heroIndex = 0
 
     private var loadedCount: Int {
@@ -9,36 +10,29 @@ struct HomeView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Backdrop()
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 26) {
-                        hero
-                        if !store.continueWatching.isEmpty { continueRow }
-                        row(L("التريند: أفلام", "Trending movies"), store.home.trendingMovies)
-                        row(L("التريند: مسلسلات", "Trending series"), store.home.trendingSeries)
-                        row(L("أحدث الأفلام", "New movies"), store.home.newMovies)
-                        row(L("أحدث المسلسلات", "New series"), store.home.newSeries)
-                        row(L("الأعلى تقييماً", "Top rated"), store.home.topMovies)
-                        ForEach(Kind.allCases) { kind in
-                            row(L("المفضلة • ", "Favorites • ") + kind.title, store.favorites.filter { $0.kind == kind })
-                        }
-                        if !store.loading.isEmpty { ProgressView().frame(maxWidth: .infinity) }
-                    }
-                    .padding(.bottom, 30)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 26) {
+                hero
+                if !store.continueWatching.isEmpty { continueRow }
+                row(L("التريند: أفلام", "Trending movies"), store.home.trendingMovies)
+                row(L("التريند: مسلسلات", "Trending series"), store.home.trendingSeries)
+                row(L("أحدث الأفلام", "New movies"), store.home.newMovies)
+                row(L("أحدث المسلسلات", "New series"), store.home.newSeries)
+                row(L("الأعلى تقييماً", "Top rated"), store.home.topMovies)
+                ForEach(Kind.allCases) { kind in
+                    row(L("المفضلة • ", "Favorites • ") + kind.title, store.favorites.filter { $0.kind == kind })
                 }
-                .ignoresSafeArea(edges: .top)
-                .refreshable {
-                    await store.syncNow()
-                    await store.load(.movie, force: true)
-                    await store.load(.series, force: true)
-                    await store.buildHome()
-                }
+                if !store.loading.isEmpty { ProgressView().frame(maxWidth: .infinity) }
             }
-            .navigationDestination(for: MediaItem.self) { DetailsView(item: $0) }
-            .onAppear { Task { await store.syncNow() } }
+            .padding(.bottom, 30)
         }
+        .refreshable {
+            await store.syncNow()
+            await store.load(.movie, force: true)
+            await store.load(.series, force: true)
+            await store.buildHome()
+        }
+        .onAppear { Task { await store.syncNow() } }
         .task(id: store.account?.username) {
             await store.load(.movie)
             await store.load(.series)
@@ -62,12 +56,14 @@ struct HomeView: View {
                         .id(item.id)
                         .transition(.opacity)
                 }
-                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 .overlay {
                     LinearGradient(colors: [.clear, .black.opacity(0.25), Color(red: 0.03, green: 0.03, blue: 0.07)],
                                    startPoint: .top, endPoint: .bottom)
+                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 }
                 .overlay(alignment: .bottom) { heroInfo(item) }
+                .padding(.horizontal)
                 .task(id: picks.count) {
                     while !Task.isCancelled {
                         try? await Task.sleep(nanoseconds: 8_000_000_000)
@@ -77,7 +73,7 @@ struct HomeView: View {
                     }
                 }
         } else {
-            Color.clear.frame(height: 90)
+            Color.clear.frame(height: 8)
         }
     }
 
@@ -99,7 +95,7 @@ struct HomeView: View {
                             .background(.white, in: Capsule())
                     }
                 }
-                NavigationLink(value: item) {
+                Button { nav.go(.details(item)) } label: {
                     Label(L("التفاصيل", "Details"), systemImage: "info.circle")
                         .padding(.horizontal, 20).padding(.vertical, 11)
                         .glass(Capsule(), interactive: true)
@@ -125,6 +121,7 @@ struct HomeView: View {
                     ForEach(store.continueWatching) { saved in
                         Button { store.resume(saved) } label: { ContinueCard(saved: saved) }
                             .buttonStyle(.plain)
+                            .hoverLift()
                             .contextMenu {
                                 Button(L("شيل من القايمة", "Remove from list"), role: .destructive) {
                                     store.removeProgress(itemID: saved.item.id)

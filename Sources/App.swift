@@ -44,6 +44,9 @@ struct FalakApp: App {
                 .frame(minWidth: 900, minHeight: 600)
                 #endif
         }
+        #if os(macOS)
+        .windowStyle(.hiddenTitleBar)
+        #endif
     }
 }
 
@@ -82,7 +85,16 @@ struct RootView: View {
             }
             #if os(macOS)
             .environmentObject(updater)
-            .background(WindowChrome(hidden: store.playing != nil))
+            .overlay {
+                if updater.busy {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text(updater.message)
+                    }
+                    .padding(26)
+                    .glass(RoundedRectangle(cornerRadius: 20))
+                }
+            }
             .task { await updater.check() }
             .alert(L("فيه تحديث جديد", "Update available"),
                    isPresented: Binding(get: { updater.available != nil && store.playing == nil && !updater.busy },
@@ -99,9 +111,6 @@ struct RootView: View {
                 LoginView()
             } else {
                 MainView()
-                    #if os(macOS)
-                    .toolbar(store.playing == nil ? .automatic : .hidden, for: .windowToolbar)
-                    #endif
             }
             if let video = store.playing {
                 PlayerScreen(video: video)
@@ -119,40 +128,3 @@ struct RootView: View {
         #endif
     }
 }
-
-#if os(macOS)
-/// Removes the title bar and toolbar while a video plays, so full screen is only video.
-struct WindowChrome: NSViewRepresentable {
-    let hidden: Bool
-
-    final class Coordinator {
-        var applied = false
-        var hadFullSize = false
-    }
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> NSView { NSView() }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        let state = context.coordinator
-        DispatchQueue.main.async {
-            guard let window = view.window else { return }
-            if hidden {
-                if !state.applied {
-                    state.hadFullSize = window.styleMask.contains(.fullSizeContentView)
-                    state.applied = true
-                }
-                window.styleMask.insert(.fullSizeContentView)
-                window.titleVisibility = .hidden
-                window.titlebarAppearsTransparent = true
-                window.toolbar?.isVisible = false
-            } else if state.applied {
-                state.applied = false
-                if !state.hadFullSize { window.styleMask.remove(.fullSizeContentView) }
-                window.titleVisibility = .visible
-                window.titlebarAppearsTransparent = false
-                window.toolbar?.isVisible = true
-            }
-        }
-    }
-}
-#endif

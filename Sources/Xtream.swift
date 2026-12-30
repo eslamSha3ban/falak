@@ -72,6 +72,7 @@ struct Xtream {
     func fetch(_ action: String?, _ extra: [String: String] = [:]) async throws -> Data {
         var request = URLRequest(url: try apiURL(action, extra))
         request.timeoutInterval = 60
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         // Some panels refuse unknown clients; identify as the player library the app uses.
         request.setValue("VLC/3.0.20 LibVLC/3.0.20", forHTTPHeaderField: "User-Agent")
         // Panels often refuse bursts of requests for a moment, so try again before giving up.

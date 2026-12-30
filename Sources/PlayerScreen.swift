@@ -126,6 +126,9 @@ struct PlayerScreen: View {
                 bottomBar
             }
             .padding()
+            #if os(macOS)
+            .padding(.top, 20) // clear of the window buttons
+            #endif
         }
     }
 

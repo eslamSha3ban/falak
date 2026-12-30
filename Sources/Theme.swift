@@ -1,25 +1,59 @@
 import SwiftUI
 
 enum Theme {
-    static let accent = Color(red: 0.36, green: 0.62, blue: 1.0)
+    static let accent = Color(red: 1.0, green: 0.36, blue: 0.62)
+
+    private static func c(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r / 255, green: g / 255, blue: b / 255) }
+
+    static let home = [c(124, 77, 255), c(255, 64, 160)]
+    static let search = [c(0, 184, 169), c(41, 121, 255)]
+    static let settings = [c(88, 101, 242), c(0, 172, 193)]
+    static func colors(_ kind: Kind) -> [Color] {
+        switch kind {
+        case .live: return [c(255, 82, 82), c(255, 152, 0)]
+        case .movie: return [c(41, 121, 255), c(0, 188, 212)]
+        case .series: return [c(233, 30, 140), c(156, 39, 176)]
+        }
+    }
+    static let palette = [home, colors(.movie), colors(.live), colors(.series), search,
+                          [c(67, 160, 71), c(38, 198, 218)], [c(255, 112, 67), c(236, 64, 122)]]
 }
 
 struct Backdrop: View {
+    var colors = Theme.home
+
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.07, green: 0.09, blue: 0.20),
-                                    Color(red: 0.03, green: 0.03, blue: 0.07),
-                                    Color(red: 0.10, green: 0.04, blue: 0.16)],
+            LinearGradient(colors: [Color(red: 0.09, green: 0.07, blue: 0.20),
+                                    Color(red: 0.05, green: 0.04, blue: 0.12),
+                                    Color(red: 0.13, green: 0.05, blue: 0.19)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
             // Soft colour pools give the glass something to refract.
-            RadialGradient(colors: [Theme.accent.opacity(0.28), .clear], center: .topTrailing, startRadius: 0, endRadius: 520)
-            RadialGradient(colors: [Color.purple.opacity(0.25), .clear], center: .bottomLeading, startRadius: 0, endRadius: 560)
+            RadialGradient(colors: [colors[0].opacity(0.42), .clear], center: .topTrailing, startRadius: 0, endRadius: 620)
+            RadialGradient(colors: [colors[1].opacity(0.34), .clear], center: .bottomLeading, startRadius: 0, endRadius: 640)
+            RadialGradient(colors: [colors[0].opacity(0.16), .clear], center: .center, startRadius: 0, endRadius: 500)
         }
         .ignoresSafeArea()
     }
 }
 
+/// Cards rise a little under the pointer.
+struct HoverLift: ViewModifier {
+    @State private var over = false
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(over ? 1.05 : 1)
+            .shadow(color: .black.opacity(over ? 0.45 : 0), radius: 14, y: 8)
+            .zIndex(over ? 1 : 0)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: over)
+            .onHover { over = $0 }
+    }
+}
+
 extension View {
+    func hoverLift() -> some View { modifier(HoverLift()) }
+
     /// Liquid Glass on iOS/macOS 26; a frosted, lit-edge imitation on older systems.
     @ViewBuilder
     func glass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
@@ -44,14 +78,6 @@ extension View {
     }
     func card(_ radius: CGFloat = 18) -> some View {
         glass(RoundedRectangle(cornerRadius: radius, style: .continuous))
-    }
-    @ViewBuilder
-    func inlineTitle() -> some View {
-        #if os(iOS)
-        self.navigationBarTitleDisplayMode(.inline)
-        #else
-        self
-        #endif
     }
 }
 

@@ -7,15 +7,14 @@ struct SettingsView: View {
     #endif
     @AppStorage("lang") private var language = "ar"
     @AppStorage("autoplayNext") private var autoplay = true
-    @AppStorage("refreshHours") private var refreshHours = 6
+    @AppStorage("refreshDays") private var refreshDays = 1
     @AppStorage("syncRepo") private var syncRepo = "falak-sync"
     @State private var syncToken = Secrets.string("syncToken")
     @State private var tmdbKey = Secrets.string("tmdb")
     @State private var confirmLogout = false
 
     var body: some View {
-        NavigationStack {
-            Form {
+        Form {
                 accountSection
                 generalSection
                 syncSection
@@ -28,12 +27,12 @@ struct SettingsView: View {
                     Button(L("تسجيل خروج", "Sign out"), role: .destructive) { confirmLogout = true }
                 }
             }
-            .formStyle(.grouped)
-            .navigationTitle(L("الإعدادات", "Settings"))
-            .task { await store.refreshInfo() }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .frame(maxWidth: 760)
+        .task { await store.refreshInfo() }
             .confirmationDialog(L("تسجيل خروج؟", "Sign out?"), isPresented: $confirmLogout) {
                 Button(L("خروج", "Sign out"), role: .destructive) { store.logout() }
-            }
         }
     }
 
@@ -57,13 +56,14 @@ struct SettingsView: View {
                 Text("English").tag("en")
             }
             Toggle(L("شغّل الحلقة التالية لوحدها", "Autoplay next episode"), isOn: $autoplay)
-            Picker(L("تحديث المحتوى تلقائياً", "Auto refresh content"), selection: $refreshHours) {
+            Picker(L("تحديث المحتوى تلقائياً", "Auto refresh content"), selection: $refreshDays) {
                 Text(L("متوقف", "Off")).tag(0)
-                Text(L("كل ساعة", "Every hour")).tag(1)
-                Text(L("كل 3 ساعات", "Every 3 hours")).tag(3)
-                Text(L("كل 6 ساعات", "Every 6 hours")).tag(6)
-                Text(L("كل 12 ساعة", "Every 12 hours")).tag(12)
-                Text(L("كل يوم", "Daily")).tag(24)
+                Text(L("كل يوم", "Every day")).tag(1)
+                Text(L("كل يومين", "Every 2 days")).tag(2)
+                ForEach(3...6, id: \.self) { days in
+                    Text(L("كل \(days) أيام", "Every \(days) days")).tag(days)
+                }
+                Text(L("كل أسبوع", "Every week")).tag(7)
             }
             Button(L("حدّث المحتوى دلوقتي", "Refresh content now")) {
                 Task {

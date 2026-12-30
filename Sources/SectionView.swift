@@ -15,24 +15,16 @@ enum Filter: Hashable {
 
 struct SectionView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var nav: Nav
     let kind: Kind
     @State private var search = ""
 
     private var library: Library { store.libraries[kind] ?? Library() }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Backdrop()
-                content
-            }
-            .navigationTitle(kind.title)
-            .searchable(text: $search, prompt: Text(L("دوّر في ", "Search ") + kind.title))
-            .navigationDestination(for: MediaItem.self) { DetailsView(item: $0) }
-            .navigationDestination(for: Filter.self) { ItemGrid(kind: kind, filter: $0) }
-            .toolbar {
-                Button { Task { await store.load(kind, force: true) } } label: { Image(systemName: "arrow.clockwise") }
-            }
+        VStack(spacing: 10) {
+            SearchField(prompt: L("دوّر في ", "Search ") + kind.title, text: $search)
+            content.frame(maxHeight: .infinity)
         }
         .task(id: store.account?.username) { await store.load(kind) }
     }
@@ -40,7 +32,7 @@ struct SectionView: View {
     @ViewBuilder
     private var content: some View {
         if !search.isEmpty {
-            Grid2(items: library.items.filter { $0.name.localizedCaseInsensitiveContains(search) })
+            SearchResults(items: library.items, query: search)
         } else if library.items.isEmpty {
             if store.loading.contains(kind) {
                 ProgressView(L("بيحمّل…", "Loading…"))
@@ -61,32 +53,44 @@ struct SectionView: View {
     private var categoryList: some View {
         let counts = Dictionary(grouping: library.items, by: { $0.categoryID }).mapValues { $0.count }
         return ScrollView {
-            LazyVStack(spacing: 10) {
-                row(.all, "square.grid.2x2.fill", library.items.count)
-                row(.favorites, "heart.fill", store.favorites.filter { $0.kind == kind }.count)
-                if kind != .live { row(.recent, "clock.fill", nil) }
-                ForEach(library.categories) { category in
-                    row(.category(category), "folder.fill", counts[category.id] ?? 0)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
+                tile(.all, "square.grid.2x2.fill", library.items.count, 0)
+                tile(.favorites, "heart.fill", store.favorites.filter { $0.kind == kind }.count, 1)
+                if kind != .live { tile(.recent, "sparkles", nil, 2) }
+                ForEach(Array(library.categories.enumerated()), id: \.element.id) { offset, category in
+                    tile(.category(category), kind.icon, counts[category.id] ?? 0, offset + 3)
                 }
             }
             .padding()
         }
+        .refreshable { await store.load(kind, force: true) }
     }
 
-    private func row(_ filter: Filter, _ icon: String, _ count: Int?) -> some View {
-        NavigationLink(value: filter) {
-            HStack(spacing: 14) {
-                Image(systemName: icon).foregroundStyle(Theme.accent).frame(width: 28)
-                Text(filter.title).lineLimit(2)
-                Spacer()
-                if let count { Text("\(count)").font(.caption).foregroundStyle(.secondary) }
-                Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.secondary)
+    private func tile(_ filter: Filter, _ icon: String, _ count: Int?, _ number: Int) -> some View {
+        let colors = Theme.palette[number % Theme.palette.count]
+        return Button { nav.go(.list(kind, filter)) } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Image(systemName: icon).font(.title2.bold())
+                    Spacer()
+                    if let count { Text("\(count)").font(.caption.bold()).opacity(0.85) }
+                }
+                Text(filter.title)
+                    .font(.subheadline.bold())
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2, reservesSpace: true)
             }
-            .padding(16)
+            .foregroundStyle(.white)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.28)))
+            .shadow(color: colors[0].opacity(0.35), radius: 10, y: 5)
             .contentShape(Rectangle())
-            .card()
         }
         .buttonStyle(.plain)
+        .hoverLift()
     }
 }
 
@@ -98,25 +102,24 @@ struct ItemGrid: View {
 
     private var items: [MediaItem] {
         let all = store.libraries[kind]?.items ?? []
-        var list: [MediaItem]
         switch filter {
-        case .all: list = all
-        case .favorites: list = store.favorites.filter { $0.kind == kind }
-        case .recent: list = Array(all.sorted { $0.added > $1.added }.prefix(150))
-        case .category(let c): list = all.filter { $0.categoryID == c.id }
+        case .all: return all
+        case .favorites: return store.favorites.filter { $0.kind == kind }
+        case .recent: return Array(all.sorted { $0.added > $1.added }.prefix(150))
+        case .category(let c): return all.filter { $0.categoryID == c.id }
         }
-        if !search.isEmpty { list = list.filter { $0.name.localizedCaseInsensitiveContains(search) } }
-        return list
     }
 
     var body: some View {
-        ZStack {
-            Backdrop()
-            Grid2(items: items)
+        VStack(spacing: 8) {
+            #if os(macOS)
+            Text(filter.title).font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
+            #endif
+            SearchField(prompt: L("دوّر هنا", "Search here"), text: $search)
+            if search.isEmpty { Grid2(items: items) }
+            else { SearchResults(items: items, query: search) }
         }
-        .navigationTitle(filter.title)
-        .inlineTitle()
-        .searchable(text: $search, prompt: Text(L("دوّر هنا", "Search here")))
+        .task { await store.load(kind) }
     }
 }
 

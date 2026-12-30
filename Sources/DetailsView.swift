@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DetailsView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var nav: Nav
     let item: MediaItem
     @State private var details = Details()
     @State private var episodes: [Episode] = []
@@ -12,9 +13,7 @@ struct DetailsView: View {
     private var seasons: [Int] { Array(Set(episodes.map { $0.season })).sorted() }
 
     var body: some View {
-        ZStack {
-            Backdrop()
-            ScrollView {
+        ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
                     Text(item.name).font(.title2.bold())
@@ -30,10 +29,9 @@ struct DetailsView: View {
                 .frame(maxWidth: 800, alignment: .leading)
                 .padding()
                 .frame(maxWidth: .infinity)
-            }
         }
-        .inlineTitle()
-        .task { await load() }
+        // Runs again after the refresh button, which picks up new episodes.
+        .task(id: nav.tick) { await load() }
     }
 
     private var header: some View {
@@ -75,7 +73,7 @@ struct DetailsView: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 14).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(Theme.accent.opacity(0.85), in: Capsule())
+        .background(LinearGradient(colors: Theme.colors(item.kind), startPoint: .leading, endPoint: .trailing), in: Capsule())
     }
 
     @ViewBuilder
@@ -126,6 +124,8 @@ struct DetailsView: View {
 
     private func load() async {
         guard let api = store.api else { return }
+        loading = true
+        error = ""
         do {
             if item.kind == .movie {
                 details = try await api.movieDetails(item.streamID)

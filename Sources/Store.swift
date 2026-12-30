@@ -64,14 +64,14 @@ final class Store: ObservableObject {
 
     private var fresh: Set<Kind> = []
     private var loadQueue: Task<Void, Never>?
-    /// Hours between automatic refreshes; 0 turns them off.
-    var refreshHours: Int { UserDefaults.standard.object(forKey: "refreshHours") as? Int ?? 6 }
+    /// Days between automatic refreshes; 0 turns them off.
+    var refreshDays: Int { UserDefaults.standard.object(forKey: "refreshDays") as? Int ?? 1 }
 
     private func refreshKey(_ kind: Kind) -> String { "refreshed-" + accountKey + kind.rawValue }
     private func isStale(_ kind: Kind) -> Bool {
-        guard refreshHours > 0 else { return false }
+        guard refreshDays > 0 else { return false }
         let last = UserDefaults.standard.double(forKey: refreshKey(kind))
-        return Date().timeIntervalSince1970 - last > Double(refreshHours) * 3600
+        return Date().timeIntervalSince1970 - last > Double(refreshDays) * 86_400
     }
     func refreshIfStale() async {
         for kind in Array(libraries.keys) where isStale(kind) { await load(kind, force: true) }
